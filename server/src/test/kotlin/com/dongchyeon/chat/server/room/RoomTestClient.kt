@@ -2,6 +2,7 @@ package com.dongchyeon.chat.server.room
 
 import com.dongchyeon.chat.shared.ApiPaths
 import com.dongchyeon.chat.shared.auth.LoginRequest
+import com.dongchyeon.chat.shared.auth.LogoutRequest
 import com.dongchyeon.chat.shared.auth.RefreshRequest
 import com.dongchyeon.chat.shared.auth.SignupRequest
 import com.dongchyeon.chat.shared.auth.TokenResponse
@@ -19,7 +20,7 @@ import java.net.http.HttpResponse
 import java.util.UUID
 import kotlin.test.assertEquals
 
-data class TestUser(val id: Long, val accessToken: String)
+data class TestUser(val id: Long, val accessToken: String, val email: String)
 
 // 채팅방 테스트가 함께 쓰는 HTTP 호출. 실제 서버(RANDOM_PORT)에 요청한다
 class RoomTestClient(private val port: Int) {
@@ -29,8 +30,14 @@ class RoomTestClient(private val port: Int) {
         val email = "room-${UUID.randomUUID()}@test.com"
         val user = Json.decodeFromString<UserResponse>(post(ApiPaths.SIGNUP, SignupRequest(email, PASSWORD, nickname)).body())
         val tokens = Json.decodeFromString<TokenResponse>(post(ApiPaths.LOGIN, LoginRequest(email, PASSWORD, "phone")).body())
-        return TestUser(user.id, tokens.accessToken)
+        return TestUser(user.id, tokens.accessToken, email)
     }
+
+    // 같은 사용자가 다른 기기로 로그인한다. 그 기기의 Access Token을 돌려준다
+    fun login(user: TestUser, deviceId: String): String =
+        Json.decodeFromString<TokenResponse>(post(ApiPaths.LOGIN, LoginRequest(user.email, PASSWORD, deviceId)).body()).accessToken
+
+    fun logout(accessToken: String, deviceId: String) = post(ApiPaths.LOGOUT, LogoutRequest(deviceId), accessToken)
 
     // 로그인 Access Token과 그 Refresh Token으로 재발급한 Access Token
     fun loginAndRefresh(deviceId: String): Pair<String, String> {

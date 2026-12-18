@@ -16,7 +16,6 @@ import org.springframework.web.socket.CloseStatus
 import org.springframework.web.socket.TextMessage
 import org.springframework.web.socket.WebSocketSession
 import org.springframework.web.socket.handler.TextWebSocketHandler
-import java.io.IOException
 import java.time.Instant
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.atomic.AtomicReference
@@ -26,6 +25,7 @@ import java.util.concurrent.atomic.AtomicReference
 class RealtimeWebSocketHandler(
     private val accessTokenVerifier: AccessTokenVerifier,
     private val properties: RealtimeProperties,
+    private val sessionRegistry: RealtimeSessionRegistry,
     @Qualifier(RealtimeSchedulerConfig.REALTIME_SCHEDULER) private val scheduler: TaskScheduler,
 ) : TextWebSocketHandler() {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -40,11 +40,7 @@ class RealtimeWebSocketHandler(
             if (!session.authState().compareAndSet(AuthState.PENDING, AuthState.TIMED_OUT)) return@schedule
 
             log.info("ws auth timeout: session={}", session.id)
-            try {
-                session.close(CloseStatus(RealtimeCloseCode.AUTH_TIMEOUT, "auth timeout"))
-            } catch (e: IOException) {
-                log.warn("ws close failed: session={}", session.id, e)
-            }
+            session.closeQuietly(CloseStatus(RealtimeCloseCode.AUTH_TIMEOUT, "auth timeout"))
         }, Instant.now().plus(properties.authTimeout))
 
         session.attributes[AUTH_TIMEOUT_TASK] = timeoutTask
@@ -77,6 +73,7 @@ class RealtimeWebSocketHandler(
 
     override fun afterConnectionClosed(session: WebSocketSession, status: CloseStatus) {
         session.timeoutTask()?.cancel(false) // 인증 전에 끊긴 연결의 예약도 정리한다
+        session.principal()?.let { sessionRegistry.unregister(it, session) }
         log.info("ws closed: session={}, userId={}, status={}", session.id, session.principal()?.userId, status)
     }
 
@@ -100,18 +97,31 @@ class RealtimeWebSocketHandler(
         }
         // 이긴 뒤에는 타임아웃 작업이 할 일이 없다. 시작 전이면 예약을 지워 스케줄러 큐에서 뺀다
         session.timeoutTask()?.cancel(false)
-        session.attributes[PRINCIPAL] = RealtimePrincipal(verified.userId, deviceId)
+        val principal = RealtimePrincipal(verified.userId, deviceId)
+        session.attributes[PRINCIPAL] = principal
+        val previous = sessionRegistry.register(principal, session)
+        // 등록 전에 이미 끊겼다면 afterConnectionClosed의 정리가 먼저 지나갔다. 남은 항목을 직접 지운다
+        if (!session.isOpen) {
+            sessionRegistry.unregister(principal, session)
+            return
+        }
         send(session, ServerFrame.AuthOk(verified.userId))
         log.info("ws authenticated: session={}, userId={}, deviceId={}", session.id, verified.userId, deviceId)
+
+        // ADR 0045: 같은 기기의 이전 연결은 새 연결로 대체한다
+        if (previous != null && previous !== session) {
+            log.info("ws replaced: old={}, new={}, userId={}, deviceId={}", previous.id, session.id, verified.userId, deviceId)
+            previous.closeQuietly(CloseStatus(RealtimeCloseCode.REPLACED, "replaced"))
+        }
     }
 
     // 인증 전 실패는 원인을 ERROR 프레임으로 알린 뒤 닫는다. close code만으로는 만료와 위조를 구분할 수 없다
     private fun rejectAuth(session: WebSocketSession, code: ErrorCode) {
         send(session, ServerFrame.Error(code))
-        session.close(CloseStatus(RealtimeCloseCode.AUTH_FAILED))
+        session.closeQuietly(CloseStatus(RealtimeCloseCode.AUTH_FAILED))
     }
 
-    // WebSocketSession.sendMessage는 동시에 부르면 예외가 난다. 연결 관리(4번)에서 세션 단위 직렬화로 바꾼다 (ADR 0036)
+    // WebSocketSession.sendMessage는 동시에 부르면 예외가 난다. 세션 단위로 직렬화한다 (ADR 0036)
     private fun send(session: WebSocketSession, frame: ServerFrame) {
         synchronized(session) {
             if (session.isOpen) session.sendMessage(TextMessage(json.encodeToString(frame)))

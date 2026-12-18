@@ -7,4 +7,10 @@ object RealtimeCloseCode {
 
     // 연결 후 정해진 시간 안에 AUTH 프레임이 오지 않았다 (ADR 0031)
     const val AUTH_TIMEOUT = 4002
+
+    // 같은 기기에서 새 연결이 인증돼 이 연결을 대체했다. 다시 연결하지 않는다 (ADR 0045)
+    const val REPLACED = 4003
+
+    // 이 기기가 로그아웃했다. 다시 연결하지 않는다 (ADR 0032, 0033)
+    const val LOGGED_OUT = 4004
 }
