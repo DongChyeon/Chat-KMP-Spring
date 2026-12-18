@@ -21,10 +21,13 @@ class RealtimeSessionRegistry {
         return previous
     }
 
+    // 그 자리에 있는 세션이 나일 때만 지운다. 밀려난 이전 연결의 정리가 새 연결을 지우지 않게 한다 (ADR 0045)
     fun unregister(principal: RealtimePrincipal, session: WebSocketSession) {
-        // TODO(learn): 보관소에 등록된 세션이 이 session일 때만 지우기. 기기가 모두 빠지면 사용자 항목도 지우기
-        //  힌트: register와 같은 키(userId) 단위로 원자적이어야 한다 — ConcurrentHashMap.computeIfPresent, null을 돌려주면 항목이 지워진다
-        //  힌트: 세션 비교는 같은 객체인지(===)로 한다
+        sessions.computeIfPresent(principal.userId) { _, devices ->
+            if (devices[principal.deviceId] !== session) return@computeIfPresent devices
+            val remaining = devices - principal.deviceId
+            remaining.ifEmpty { null }
+        }
     }
 
     fun sessionsOf(userId: Long): Collection<WebSocketSession> = sessions[userId]?.values.orEmpty()
