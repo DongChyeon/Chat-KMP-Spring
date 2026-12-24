@@ -2,6 +2,9 @@ package com.dongchyeon.chat.server.realtime
 
 import com.dongchyeon.chat.server.auth.AccessTokenVerifier
 import com.dongchyeon.chat.server.auth.JwtAuthenticationException
+import com.dongchyeon.chat.server.common.ApiException
+import com.dongchyeon.chat.server.message.MessageService
+import com.dongchyeon.chat.server.message.SentMessage
 import com.dongchyeon.chat.shared.error.ErrorCode
 import com.dongchyeon.chat.shared.realtime.ClientFrame
 import com.dongchyeon.chat.shared.realtime.RealtimeCloseCode
@@ -26,6 +29,7 @@ class RealtimeWebSocketHandler(
     private val accessTokenVerifier: AccessTokenVerifier,
     private val properties: RealtimeProperties,
     private val sessionRegistry: RealtimeSessionRegistry,
+    private val messageService: MessageService,
     @Qualifier(RealtimeSchedulerConfig.REALTIME_SCHEDULER) private val scheduler: TaskScheduler,
 ) : TextWebSocketHandler() {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -66,8 +70,7 @@ class RealtimeWebSocketHandler(
 
         when (frame) {
             is ClientFrame.Auth -> send(session, ServerFrame.Error(ErrorCode.INVALID_REQUEST)) // 이미 인증된 연결
-            // 메시지 전송(Issue #9 작업 목록 5번)에서 저장 후 전달을 붙인다
-            is ClientFrame.Send -> send(session, ServerFrame.Error(ErrorCode.INVALID_REQUEST, frame.requestId))
+            is ClientFrame.Send -> handleSend(session, principal, frame)
         }
     }
 
@@ -113,6 +116,32 @@ class RealtimeWebSocketHandler(
             log.info("ws replaced: old={}, new={}, userId={}, deviceId={}", previous.id, session.id, verified.userId, deviceId)
             previous.closeQuietly(CloseStatus(RealtimeCloseCode.REPLACED, "replaced"))
         }
+    }
+
+    // ADR 0035: sendText가 끝나 커밋된 뒤에 응답하고 전달한다. 저장에 실패하면 아무에게도 보내지 않는다
+    private fun handleSend(session: WebSocketSession, principal: RealtimePrincipal, frame: ClientFrame.Send) {
+        val sent = try {
+            messageService.sendText(principal.userId, frame.roomId, frame.content)
+        } catch (e: ApiException) {
+            send(session, ServerFrame.Error(e.code, frame.requestId)) // ADR 0034: 검증 실패는 연결을 끊지 않는다
+            return
+        } catch (e: Exception) {
+            log.error("ws send failed: session={}, userId={}, roomId={}", session.id, principal.userId, frame.roomId, e)
+            send(session, ServerFrame.Error(ErrorCode.INTERNAL_ERROR, frame.requestId))
+            return
+        }
+
+        send(session, ServerFrame.SendAck(frame.requestId, sent.message))
+        deliver(session, sent)
+    }
+
+    // ADR 0036, 0043: 참여 중인 사람의 모든 기기로 한 번씩 보낸다
+    private fun deliver(from: WebSocketSession, sent: SentMessage) {
+        val frame = ServerFrame.Message(sent.message)
+        // TODO(learn): sent.recipientUserIds의 모든 기기 연결에 frame을 한 번씩 보내기
+        //  - 메시지를 보낸 연결(from)에는 보내지 않는다. SEND_ACK로 같은 메시지를 이미 받았다
+        //  - 한 연결에 보내다 실패해도 나머지 연결에는 보낸다. 실패는 로그만 남긴다 (ADR 0036)
+        //  힌트: sessionRegistry.sessionsOf(userId), send(session, frame). 어떤 예외가 날 수 있는지는 WebSocketSession.sendMessage 선언을 보자
     }
 
     // 인증 전 실패는 원인을 ERROR 프레임으로 알린 뒤 닫는다. close code만으로는 만료와 위조를 구분할 수 없다

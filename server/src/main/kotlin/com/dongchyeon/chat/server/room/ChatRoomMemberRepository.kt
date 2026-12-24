@@ -38,6 +38,10 @@ interface ChatRoomMemberRepository : JpaRepository<ChatRoomMember, Long> {
     )
     fun findActiveMembers(roomId: Long): List<ChatRoomMember>
 
+    // 실시간 전달 대상: 참여 중인 사람의 userId만 (ADR 0043). 사용자 행까지 읽을 필요가 없다
+    @Query("select m.user.id from ChatRoomMember m where m.room.id = :roomId and m.leftAt is null")
+    fun findActiveMemberUserIds(roomId: Long): List<Long>
+
     // 내 채팅방 목록 한 페이지 (ADR 0023, 0024). 첫 페이지는 cursorId에 Long.MAX_VALUE가 들어온다.
     // 정렬 기준과 커서 기준은 같은 컬럼(room_id)이어야 페이지 사이에 빠지거나 겹치는 방이 없다.
     // 나간 방은 빼고(ADR 0026), 개수는 limit 파라미터로 Spring Data가 붙인다(fetch first ? rows only)

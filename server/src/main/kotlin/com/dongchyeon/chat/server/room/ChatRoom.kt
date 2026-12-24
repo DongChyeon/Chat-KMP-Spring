@@ -37,6 +37,11 @@ class ChatRoom(
     var lastMessageId: Long? = null
         protected set
 
+    // ADR 0046: 겹친 전송에서 작은 id가 나중에 덮어써 값이 뒤로 갈 수 있다(감수)
+    fun updateLastMessage(messageId: Long) {
+        lastMessageId = messageId
+    }
+
     // 연관관계의 주인은 ChatRoomMember.room이다. 이 컬렉션은 읽기용이고, 참여는 ChatRoomMember를 저장해서 한다
     @OneToMany(mappedBy = "room")
     val members: MutableList<ChatRoomMember> = mutableListOf()

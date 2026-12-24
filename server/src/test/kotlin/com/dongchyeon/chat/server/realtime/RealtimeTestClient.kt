@@ -32,6 +32,10 @@ class RealtimeTestClient private constructor(private val socket: WebSocket, priv
         return Json.decodeFromString(text)
     }
 
+    fun assertNoFrame(timeout: Duration = Duration.ofMillis(500)) {
+        listener.frames.poll(timeout.toMillis(), TimeUnit.MILLISECONDS)?.let { fail("프레임을 받지 않아야 하는데 받았다: $it") }
+    }
+
     fun awaitClose(timeout: Duration = Duration.ofSeconds(3)): Int =
         closeCode.get(timeout.toMillis(), TimeUnit.MILLISECONDS)
 
