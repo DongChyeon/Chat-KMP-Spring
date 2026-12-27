@@ -19,6 +19,7 @@ import org.springframework.web.socket.CloseStatus
 import org.springframework.web.socket.TextMessage
 import org.springframework.web.socket.WebSocketSession
 import org.springframework.web.socket.handler.TextWebSocketHandler
+import java.io.IOException
 import java.time.Instant
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.atomic.AtomicReference
@@ -138,10 +139,18 @@ class RealtimeWebSocketHandler(
     // ADR 0036, 0043: 참여 중인 사람의 모든 기기로 한 번씩 보낸다
     private fun deliver(from: WebSocketSession, sent: SentMessage) {
         val frame = ServerFrame.Message(sent.message)
-        // TODO(learn): sent.recipientUserIds의 모든 기기 연결에 frame을 한 번씩 보내기
-        //  - 메시지를 보낸 연결(from)에는 보내지 않는다. SEND_ACK로 같은 메시지를 이미 받았다
-        //  - 한 연결에 보내다 실패해도 나머지 연결에는 보낸다. 실패는 로그만 남긴다 (ADR 0036)
-        //  힌트: sessionRegistry.sessionsOf(userId), send(session, frame). 어떤 예외가 날 수 있는지는 WebSocketSession.sendMessage 선언을 보자
+        for (userId in sent.recipientUserIds) {
+            for (session in sessionRegistry.sessionsOf(userId)) {
+                // 보낸 연결은 SEND_ACK로 같은 메시지를 이미 받았다. 같은 사람의 다른 기기에는 보낸다
+                if (session === from) continue
+                // 한 연결의 실패가 나머지 전달과 보낸 사람의 연결을 끊지 않게 연결마다 잡는다 (ADR 0036)
+                try {
+                    send(session, frame)
+                } catch (e: IOException) {
+                    log.warn("ws deliver failed: session={}, userId={}, messageId={}", session.id, userId, sent.message.id, e)
+                }
+            }
+        }
     }
 
     // 인증 전 실패는 원인을 ERROR 프레임으로 알린 뒤 닫는다. close code만으로는 만료와 위조를 구분할 수 없다
