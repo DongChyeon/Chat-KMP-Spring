@@ -42,17 +42,20 @@ interface ChatRoomMemberRepository : JpaRepository<ChatRoomMember, Long> {
     @Query("select m.user.id from ChatRoomMember m where m.room.id = :roomId and m.leftAt is null")
     fun findActiveMemberUserIds(roomId: Long): List<Long>
 
-    // 내 채팅방 목록 한 페이지 (ADR 0023, 0024). 첫 페이지는 cursorId에 Long.MAX_VALUE가 들어온다.
-    // 정렬 기준과 커서 기준은 같은 컬럼(room_id)이어야 페이지 사이에 빠지거나 겹치는 방이 없다.
+    // 내 채팅방 목록 한 페이지 (ADR 0024, 0040, 0049). 첫 페이지는 두 커서 값에 Long.MAX_VALUE가 들어온다.
+    // 정렬값이 바뀌는 목록이라 인덱스로 받치지 못하고, 내 방을 모두 읽어 정렬한 뒤 자른다(ADR 0040에서 감수).
     // 나간 방은 빼고(ADR 0026), 개수는 limit 파라미터로 Spring Data가 붙인다(fetch first ? rows only)
+    // TODO(learn): 커서 위치 (cursorKey, cursorRoomId) "다음"에 오는 방만 고르는 조건으로 바꾸기
+    //  — 힌트: 정렬값이 커서와 같은 방이 페이지 경계에 걸칠 때(예측 질문의 30개 방). 지금 자리의 조건은 모든 방을 통과시킨다
     @Query(
         """
-        select m.room from ChatRoomMember m
-        where m.user.id = :userId and m.room.id < :cursorId and m.leftAt is null
-        order by m.room.id desc
+        select r from ChatRoomMember m join m.room r
+        where m.user.id = :userId and m.leftAt is null
+          and (:cursorKey = :cursorKey and :cursorRoomId = :cursorRoomId)
+        order by coalesce(r.lastMessageId, 0) desc, r.id desc
         """,
     )
-    fun findMyRooms(userId: Long, cursorId: Long, limit: Limit): List<ChatRoom>
+    fun findMyRooms(userId: Long, cursorKey: Long, cursorRoomId: Long, limit: Limit): List<ChatRoom>
 
     // 1:1 방들의 상대 닉네임을 한 번에 (ADR 0029).
     // 상대가 나갔어도 그 방은 여전히 "그 사람과의 방"이므로 left_at은 보지 않는다

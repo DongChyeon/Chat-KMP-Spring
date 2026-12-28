@@ -125,24 +125,25 @@ class ChatRoomService(
     @Transactional(readOnly = true)
     fun activeMembers(roomId: Long): List<ChatRoomMember> = chatRoomMemberRepository.findActiveMembers(roomId)
 
-    // 내 채팅방 목록 (ADR 0023, 0024, 0029). 쿼리는 목록 1번 + 1:1 방 상대 닉네임 1번
+    // 내 채팅방 목록 (ADR 0024, 0029, 0040, 0049). 쿼리는 목록 1번 + 1:1 방 상대 닉네임 1번
     @Transactional(readOnly = true)
     fun myRooms(userId: Long, cursor: String?, size: Int): CursorPage<RoomSummaryResponse> {
         if (size !in 1..RoomRules.PAGE_SIZE_MAX) {
             throw ApiException(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_REQUEST, "size는 1~${RoomRules.PAGE_SIZE_MAX}이어야 합니다.")
         }
-        val cursorId = cursor?.let { RoomCursor.decode(it) } ?: Long.MAX_VALUE
+        val position = cursor?.let { RoomCursor.decode(it) } ?: RoomCursor.FIRST
 
         // 다음 페이지가 있는지 알기 위해 하나 더 가져온다 (ADR 0024)
-        val fetched = chatRoomMemberRepository.findMyRooms(userId, cursorId, Limit.of(size + 1))
+        val fetched = chatRoomMemberRepository.findMyRooms(userId, position.sortKey, position.roomId, Limit.of(size + 1))
 
         // size보다 많이 왔으면 다음 페이지가 있다. 더 가져온 1개는 응답에서 뺀다
         val hasNext = fetched.size > size
         val rooms = fetched.take(size)
 
-        // 커서에는 응답에 담긴 마지막 방을 넣는다. 잘라 낸 방을 넣으면 다음 페이지의 `id < 커서`에 걸려 그 방이 빠진다
+        // 커서에는 응답에 담긴 마지막 방의 위치를 넣는다. 잘라 낸 방을 넣으면 다음 페이지에서 그 방이 빠진다
         val nextCursor = if (hasNext) {
-            RoomCursor.encode(checkNotNull(rooms.last().id) { "저장된 채팅방에 id가 없습니다" })
+            val last = rooms.last()
+            RoomCursor.encode(RoomCursor.Position(last.sortKey, checkNotNull(last.id) { "저장된 채팅방에 id가 없습니다" }))
         } else {
             null
         }
