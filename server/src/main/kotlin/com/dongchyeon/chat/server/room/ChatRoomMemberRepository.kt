@@ -45,13 +45,13 @@ interface ChatRoomMemberRepository : JpaRepository<ChatRoomMember, Long> {
     // 내 채팅방 목록 한 페이지 (ADR 0024, 0040, 0049). 첫 페이지는 두 커서 값에 Long.MAX_VALUE가 들어온다.
     // 정렬값이 바뀌는 목록이라 인덱스로 받치지 못하고, 내 방을 모두 읽어 정렬한 뒤 자른다(ADR 0040에서 감수).
     // 나간 방은 빼고(ADR 0026), 개수는 limit 파라미터로 Spring Data가 붙인다(fetch first ? rows only)
-    // TODO(learn): 커서 위치 (cursorKey, cursorRoomId) "다음"에 오는 방만 고르는 조건으로 바꾸기
-    //  — 힌트: 정렬값이 커서와 같은 방이 페이지 경계에 걸칠 때(예측 질문의 30개 방). 지금 자리의 조건은 모든 방을 통과시킨다
+    // 커서 다음 = 정렬값이 더 작거나, 같으면 room_id가 더 작은 방. 정렬값이 같은 방(메시지 없는 방은 모두 0)이 경계에서 빠지지 않는다.
+    // or 전체를 괄호로 감싼다. and가 먼저 묶여 내 방·참여 중 조건이 한쪽에만 걸리면 남의 방이 섞인다
     @Query(
         """
         select r from ChatRoomMember m join m.room r
         where m.user.id = :userId and m.leftAt is null
-          and (:cursorKey = :cursorKey and :cursorRoomId = :cursorRoomId)
+          and (coalesce(r.lastMessageId, 0) < :cursorKey or (coalesce(r.lastMessageId, 0) = :cursorKey and r.id < :cursorRoomId))
         order by coalesce(r.lastMessageId, 0) desc, r.id desc
         """,
     )
