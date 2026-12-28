@@ -1,6 +1,7 @@
 package com.dongchyeon.chat.server.room
 
 import com.dongchyeon.chat.server.common.ApiException
+import com.dongchyeon.chat.server.message.MessageService
 import com.dongchyeon.chat.server.user.UserRepository
 import com.dongchyeon.chat.shared.CursorPage
 import com.dongchyeon.chat.shared.error.ErrorCode
@@ -19,6 +20,7 @@ class ChatRoomService(
     private val userRepository: UserRepository,
     private val chatRoomRepository: ChatRoomRepository,
     private val chatRoomMemberRepository: ChatRoomMemberRepository,
+    private val messageService: MessageService,
 ) {
 
     // ADR 0022: 이미 방이 있으면 그 방을 돌려준다(created = false). 나갔던 방이어도 같은 방을 돌려준다 (ADR 0026)
@@ -36,7 +38,7 @@ class ChatRoomService(
         val room = chatRoomMemberRepository.findSharedRoom(userId, targetUserId, RoomType.DIRECT)
 
         if (room != null) {
-            // ADR 0026: 나갔던 쪽(요청한 사람, 상대, 또는 둘 다)의 참여 행을 되살린다.
+            // ADR 0026: 나갔던 쪽(요청한 사람, 상대, 또는 둘 다)의 참여 행을 되살린다. 1:1 방의 재참여는 입장 메시지를 남기지 않는다 (ADR 0041)
             // 위에서 두 사용자 행을 잠갔으므로 같은 두 사람의 요청은 하나씩 처리된다 (ADR 0027과 달리 중복 전이가 없다)
             val roomId = checkNotNull(room.id) { "저장된 채팅방에 id가 없습니다" }
 
@@ -87,6 +89,7 @@ class ChatRoomService(
             val isUserLeft = member.leftAt != null
             if (isUserLeft) {
                 member.rejoin()
+                messageService.recordJoin(room, member.user) // ADR 0041
                 return room
             } else {
                 // 1차 방어: 대부분의 중복 참여는 여기서 걸러진다
@@ -102,6 +105,7 @@ class ChatRoomService(
         } catch (e: DataIntegrityViolationException) {
             throw alreadyJoined()
         }
+        messageService.recordJoin(room, user) // ADR 0041
         return room
     }
 
@@ -114,6 +118,7 @@ class ChatRoomService(
             throw ApiException(HttpStatus.NOT_FOUND, ErrorCode.NOT_FOUND, "참여 중인 방이 아닙니다.")
         }
         member.leave()
+        messageService.recordLeave(member.room, member.user) // ADR 0041: 1:1 방, 그룹 방 모두 남긴다
     }
 
     // ADR 0028: 응답용 참여자 목록. ChatRoom.members는 나간 사람까지 담으므로 쓰지 않는다
