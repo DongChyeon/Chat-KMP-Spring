@@ -18,7 +18,6 @@ import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Import
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.fail
 
 // ADR 0035~0037: 순서와 동시 전송. id는 insert 때 정해지고 전달은 커밋 뒤라, 보낸 사람이 여럿이면 받는 순서와 id 순서가 어긋날 수 있다
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
@@ -95,9 +94,13 @@ class RealtimeOrderTest(
         val inversions = received.zipWithNext().count { (prev, next) -> next.id < prev.id }
         println("[동시 전송] d가 받은 ${received.size}개 중 id가 뒤집힌 횟수: $inversions")
 
-        // TODO(learn): 서버가 보장하는 순서를 단언하기 — 힌트: 전체 순서는 보장되지 않는다. 무엇끼리 묶으면 순서가 지켜질까?
-        //   content는 "보낸사람번호-보낸순번"이다
-        fail("TODO(learn): 보장되는 순서 단언을 작성하세요")
+        // 보장: 같은 보낸 사람(한 연결)의 메시지끼리는 보낸 순서대로 도착하고 id도 그 순서다. 한 스레드가 저장~전달을 끝내고 다음 SEND를 처리한다
+        val bySender = received.groupBy { it.senderId }
+        for ((_, messages) in bySender) {
+            assertEquals(List(COUNT) { it }, messages.map { it.content!!.substringAfter("-").toInt() })
+            val ids = messages.map { it.id }
+            assertEquals(ids.sorted(), ids)
+        }
     }
 
     companion object {
