@@ -4,10 +4,12 @@ import com.dongchyeon.chat.server.common.ApiException
 import com.dongchyeon.chat.server.room.ChatRoom
 import com.dongchyeon.chat.server.room.ChatRoomMemberRepository
 import com.dongchyeon.chat.server.user.User
+import com.dongchyeon.chat.shared.CursorPage
 import com.dongchyeon.chat.shared.error.ErrorCode
 import com.dongchyeon.chat.shared.message.MessageResponse
 import com.dongchyeon.chat.shared.message.MessageRules
 import org.springframework.context.ApplicationEventPublisher
+import org.springframework.data.domain.Limit
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Propagation
@@ -39,6 +41,56 @@ class MessageService(
 
         val recipients = chatRoomMemberRepository.findActiveMemberUserIds(roomId)
         return SentMessage(message.toResponse(), recipients)
+    }
+
+    // 메시지 이력 (ADR 0039, 0050, 0051). 셋 중 하나로 부른다.
+    // - 아무것도 없으면 최신 페이지, cursor가 있으면 그 커서의 방향으로 이어서
+    // - after가 있으면 그 id 뒤부터 오래된 순으로 (재연결 이어받기. 겹침 폭은 앱이 정한다)
+    @Transactional(readOnly = true)
+    fun history(userId: Long, roomId: Long, cursor: String?, after: Long?, size: Int): CursorPage<MessageResponse> {
+        if (size !in 1..MessageRules.PAGE_SIZE_MAX) {
+            throw ApiException(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_REQUEST, "size는 1~${MessageRules.PAGE_SIZE_MAX}이어야 합니다.")
+        }
+        if (cursor != null && after != null) {
+            throw ApiException(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_REQUEST, "cursor와 after는 함께 보낼 수 없습니다.")
+        }
+        if (after != null && after < 0) {
+            throw ApiException(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_REQUEST, "after는 0 이상이어야 합니다.")
+        }
+        // ADR 0026: 나간 방의 이력은 볼 수 없다
+        val member = chatRoomMemberRepository.findByRoomIdAndUserId(roomId, userId)
+        if (member == null || member.leftAt != null) {
+            throw ApiException(HttpStatus.FORBIDDEN, ErrorCode.NOT_ROOM_MEMBER, "참여 중인 방이 아닙니다.")
+        }
+
+        val position = when {
+            cursor != null -> MessageCursor.decode(cursor)
+            after != null -> MessageCursor.Position(MessageCursor.Direction.AFTER, after)
+            else -> MessageCursor.Position(MessageCursor.Direction.BEFORE, Long.MAX_VALUE)
+        }
+
+        // 다음 페이지가 있는지 알기 위해 하나 더 가져온다 (ADR 0024)
+        val limit = Limit.of(size + 1)
+        val fetched = when (position.direction) {
+            MessageCursor.Direction.BEFORE ->
+                messageRepository.findBefore(roomId, member.visibleAfterMessageId, position.messageId, limit)
+            MessageCursor.Direction.AFTER -> {
+                // TODO(learn): 이어받기에서도 ADR 0050의 경계를 지키는 하한 구하기 — 힌트: 앱이 보낸 after가 경계보다 앞일 수 있다
+                //   지금은 앱이 보낸 값을 그대로 써서, after=0이면 나가기 전 대화까지 내려간다(placeholder)
+                val lowerBound = position.messageId
+                messageRepository.findAfter(roomId, lowerBound, limit)
+            }
+        }
+
+        val hasNext = fetched.size > size
+        val messages = fetched.take(size)
+        // 커서에는 응답에 담긴 마지막 메시지의 id와 방향을 넣는다
+        val nextCursor = if (hasNext) {
+            MessageCursor.encode(MessageCursor.Position(position.direction, checkNotNull(messages.last().id)))
+        } else {
+            null
+        }
+        return CursorPage(items = messages.map { it.toResponse() }, nextCursor = nextCursor)
     }
 
     // ADR 0041: 참여/퇴장을 처리하는 트랜잭션 안에서 불러야 한다. 그 트랜잭션이 롤백되면 메시지도 이벤트도 사라진다

@@ -12,6 +12,7 @@ import jakarta.persistence.JoinColumn
 import jakarta.persistence.ManyToOne
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
+import org.hibernate.annotations.ColumnDefault
 import java.time.Instant
 
 // ADR 0020: 사용자와 채팅방의 N:M을 푸는 중간 엔티티
@@ -43,11 +44,20 @@ class ChatRoomMember(
     var leftAt: Instant? = null
         protected set
 
+    // ADR 0050, 0051: 이 id보다 큰 메시지만 보인다. 참여할 때 방의 last_message_id(없으면 0)를 넣는다.
+    // 기본값 0은 ddl-auto가 기존 행에 칸을 추가할 때 쓴다(기존 참여자는 전체 이력을 본다)
+    @ColumnDefault("0")
+    @Column(nullable = false)
+    var visibleAfterMessageId: Long = room.lastMessageId ?: 0
+        protected set
+
     fun leave() {
         leftAt = Instant.now()
     }
 
+    // 입장 메시지(JOIN)를 저장하기 전에 불러야 한다. 뒤에 부르면 경계가 JOIN의 id가 되어 본인에게 JOIN이 안 보인다
     fun rejoin() {
         leftAt = null
+        visibleAfterMessageId = room.lastMessageId ?: 0
     }
 }

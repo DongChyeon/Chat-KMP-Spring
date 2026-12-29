@@ -8,7 +8,7 @@ import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
 import kotlin.test.assertEquals
 
-// ADR 0038, 0040, 0041: ddl-auto가 만든 테이블이 결정한 스키마와 같은지 확인한다
+// ADR 0038, 0040, 0041, 0051: ddl-auto가 만든 테이블이 결정한 스키마와 같은지 확인한다
 @SpringBootTest
 @Import(TestcontainersConfiguration::class)
 class MessageSchemaTest(@Autowired private val jdbc: JdbcTemplate) {
@@ -36,6 +36,7 @@ class MessageSchemaTest(@Autowired private val jdbc: JdbcTemplate) {
             nullability("messages"),
         )
         assertEquals("YES", nullability("chat_rooms")["last_message_id"])
+        assertEquals("NO", nullability("chat_room_members")["visible_after_message_id"]) // ADR 0051
     }
 
     private fun nullability(table: String): Map<String, String> =

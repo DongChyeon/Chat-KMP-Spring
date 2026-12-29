@@ -71,6 +71,21 @@ class RoomTestClient(private val port: Int) {
         return client.send(request, HttpResponse.BodyHandlers.ofString())
     }
 
+    fun history(user: TestUser, roomId: Long, cursor: String? = null, after: Long? = null, size: Int? = null): HttpResponse<String> {
+        val query = listOfNotNull(
+            cursor?.let { "cursor=${URLEncoder.encode(it, Charsets.UTF_8)}" },
+            after?.let { "after=$it" },
+            size?.let { "size=$it" },
+        ).joinToString("&")
+        val base = ApiPaths.roomMessages(roomId)
+        val path = if (query.isEmpty()) base else "$base?$query"
+        val request = HttpRequest.newBuilder(URI.create("http://localhost:$port$path"))
+            .header("Authorization", "Bearer ${user.accessToken}")
+            .GET()
+            .build()
+        return client.send(request, HttpResponse.BodyHandlers.ofString())
+    }
+
     fun assertError(response: HttpResponse<String>, status: Int, code: ErrorCode) {
         assertEquals(status, response.statusCode(), response.body())
         assertEquals(code, Json.decodeFromString<ErrorResponse>(response.body()).code)
