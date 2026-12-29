@@ -75,9 +75,8 @@ class MessageService(
             MessageCursor.Direction.BEFORE ->
                 messageRepository.findBefore(roomId, member.visibleAfterMessageId, position.messageId, limit)
             MessageCursor.Direction.AFTER -> {
-                // TODO(learn): 이어받기에서도 ADR 0050의 경계를 지키는 하한 구하기 — 힌트: 앱이 보낸 after가 경계보다 앞일 수 있다
-                //   지금은 앱이 보낸 값을 그대로 써서, after=0이면 나가기 전 대화까지 내려간다(placeholder)
-                val lowerBound = position.messageId
+                // 이미 받은 것(after)과 보여 주면 안 되는 것(경계) 중 뒤쪽부터. 경계만 쓰면 커서가 앞으로 나아가지 않는다
+                val lowerBound = maxOf(position.messageId, member.visibleAfterMessageId)
                 messageRepository.findAfter(roomId, lowerBound, limit)
             }
         }
