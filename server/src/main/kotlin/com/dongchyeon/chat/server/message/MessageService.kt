@@ -1,12 +1,16 @@
 package com.dongchyeon.chat.server.message
 
 import com.dongchyeon.chat.server.common.ApiException
+import com.dongchyeon.chat.server.room.ChatRoom
 import com.dongchyeon.chat.server.room.ChatRoomMemberRepository
+import com.dongchyeon.chat.server.user.User
 import com.dongchyeon.chat.shared.error.ErrorCode
 import com.dongchyeon.chat.shared.message.MessageResponse
 import com.dongchyeon.chat.shared.message.MessageRules
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import kotlin.time.toKotlinInstant
 
@@ -14,6 +18,7 @@ import kotlin.time.toKotlinInstant
 class MessageService(
     private val chatRoomMemberRepository: ChatRoomMemberRepository,
     private val messageRepository: MessageRepository,
+    private val eventPublisher: ApplicationEventPublisher,
 ) {
 
     // ADR 0035: 저장만 한다. 응답과 전달은 이 메서드가 끝나 커밋된 뒤 호출한 쪽이 한다
@@ -35,7 +40,26 @@ class MessageService(
         val recipients = chatRoomMemberRepository.findActiveMemberUserIds(roomId)
         return SentMessage(message.toResponse(), recipients)
     }
+
+    // ADR 0041: 참여/퇴장을 처리하는 트랜잭션 안에서 불러야 한다. 그 트랜잭션이 롤백되면 메시지도 이벤트도 사라진다
+    @Transactional(propagation = Propagation.MANDATORY)
+    fun recordJoin(room: ChatRoom, user: User) = recordSystem(Message.join(room, user), room, user)
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    fun recordLeave(room: ChatRoom, user: User) = recordSystem(Message.leave(room, user), room, user)
+
+    private fun recordSystem(message: Message, room: ChatRoom, subject: User) {
+        messageRepository.save(message)
+        room.updateLastMessage(checkNotNull(message.id)) // ADR 0040, 0046
+
+        // ADR 0048: 지금 참여 중인 사람 + 당사자. 퇴장이면 left_at이 채워진 당사자도 받는다
+        val recipients = (chatRoomMemberRepository.findActiveMemberUserIds(checkNotNull(room.id)) + checkNotNull(subject.id)).distinct()
+        // ADR 0047: 리스너는 커밋된 뒤에 전달한다
+        eventPublisher.publishEvent(SystemMessageSaved(SentMessage(message.toResponse(), recipients)))
+    }
 }
+
+data class SystemMessageSaved(val sent: SentMessage)
 
 // 보낸 사람 자신도 recipientUserIds에 들어 있다. 다른 기기로도 받아야 한다
 data class SentMessage(val message: MessageResponse, val recipientUserIds: List<Long>)
