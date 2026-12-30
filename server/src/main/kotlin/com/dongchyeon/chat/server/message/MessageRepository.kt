@@ -6,6 +6,8 @@ import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 
 interface MessageRepository : JpaRepository<Message, Long> {
+    fun existsByIdAndRoomId(id: Long, roomId: Long): Boolean
+
     fun countByRoomIdAndType(roomId: Long, type: MessageType): Long
 
     // 이력: beforeId보다 오래된 메시지를 최신순으로. 첫 페이지는 beforeId = Long.MAX_VALUE.

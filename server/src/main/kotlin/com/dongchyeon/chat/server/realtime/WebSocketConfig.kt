@@ -29,7 +29,7 @@ class RealtimeSchedulerConfig {
     @Bean(REALTIME_SCHEDULER)
     fun realtimeTaskScheduler(): TaskScheduler =
         ThreadPoolTaskScheduler().apply {
-            setPoolSize(1)
+            setPoolSize(2) // 읽음 알림 전송이 느린 연결에 막혀도 인증 타임아웃이 제때 돌게 한다
             setThreadNamePrefix("realtime-")
         }
 

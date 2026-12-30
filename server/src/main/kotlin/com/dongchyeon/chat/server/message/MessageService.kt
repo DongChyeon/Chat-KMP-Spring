@@ -37,6 +37,8 @@ class MessageService(
 
         val room = member.room
         val message = messageRepository.save(Message.text(room, member.user, content))
+        // ADR 0058: 보낸 사람은 자기 메시지까지 읽은 것으로 본다
+        chatRoomMemberRepository.advanceLastRead(roomId, senderId, checkNotNull(message.id))
         room.updateLastMessage(checkNotNull(message.id)) // ADR 0040, 0046: dirty checking으로 커밋 때 함께 반영된다
 
         val recipients = chatRoomMemberRepository.findActiveMemberUserIds(roomId)
@@ -101,6 +103,8 @@ class MessageService(
 
     private fun recordSystem(message: Message, room: ChatRoom, subject: User) {
         messageRepository.save(message)
+        // ADR 0058: JOIN은 본인에게 안 읽은 메시지가 아니다. LEAVE의 당사자는 이미 나가서 바뀌는 행이 없다
+        chatRoomMemberRepository.advanceLastRead(checkNotNull(room.id), checkNotNull(subject.id), checkNotNull(message.id))
         room.updateLastMessage(checkNotNull(message.id)) // ADR 0040, 0046
 
         // ADR 0048: 지금 참여 중인 사람 + 당사자. 퇴장이면 left_at이 채워진 당사자도 받는다

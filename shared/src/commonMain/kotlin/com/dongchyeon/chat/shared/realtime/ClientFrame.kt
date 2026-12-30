@@ -20,4 +20,13 @@ sealed interface ClientFrame {
         val roomId: Long,
         val content: String,
     ) : ClientFrame
+
+    // messageId까지 읽었다 (ADR 0052, 0055). 재연결하면 최신 위치를 한 번 다시 보낸다
+    @Serializable
+    @SerialName("READ")
+    data class Read(
+        val requestId: String,
+        val roomId: Long,
+        val messageId: Long,
+    ) : ClientFrame
 }

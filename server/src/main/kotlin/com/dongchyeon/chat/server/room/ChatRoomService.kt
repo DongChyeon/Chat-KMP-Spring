@@ -125,7 +125,7 @@ class ChatRoomService(
     @Transactional(readOnly = true)
     fun activeMembers(roomId: Long): List<ChatRoomMember> = chatRoomMemberRepository.findActiveMembers(roomId)
 
-    // 내 채팅방 목록 (ADR 0024, 0029, 0040, 0049). 쿼리는 목록 1번 + 1:1 방 상대 닉네임 1번
+    // 내 채팅방 목록 (ADR 0024, 0029, 0040, 0049). 쿼리는 목록 1번 + 1:1 방 상대 닉네임 1번 + 안 읽은 수 1번
     @Transactional(readOnly = true)
     fun myRooms(userId: Long, cursor: String?, size: Int): CursorPage<RoomSummaryResponse> {
         if (size !in 1..RoomRules.PAGE_SIZE_MAX) {
@@ -149,7 +149,8 @@ class ChatRoomService(
         }
 
         val partners = directPartnerNames(rooms, userId)
-        return CursorPage(items = rooms.map { it.toSummary(partners) }, nextCursor = nextCursor)
+        val unreadCounts = unreadCounts(rooms, userId)
+        return CursorPage(items = rooms.map { it.toSummary(partners, unreadCounts) }, nextCursor = nextCursor)
     }
 
     private fun directPartnerNames(rooms: List<ChatRoom>, userId: Long): Map<Long, String> {
@@ -158,13 +159,20 @@ class ChatRoomService(
         return chatRoomMemberRepository.findDirectPartners(directRoomIds, userId).associate { it.roomId to it.nickname }
     }
 
-    private fun ChatRoom.toSummary(partners: Map<Long, String>): RoomSummaryResponse {
+    // ADR 0053: 상한보다 하나 더까지만 센다. 앱은 상한을 넘으면 "99+"로 보여 준다
+    private fun unreadCounts(rooms: List<ChatRoom>, userId: Long): Map<Long, Int> {
+        if (rooms.isEmpty()) return emptyMap()
+        return chatRoomMemberRepository.countUnread(userId, rooms.map { checkNotNull(it.id) }, RoomRules.UNREAD_COUNT_MAX + 1)
+            .associate { it.roomId to it.unreadCount.toInt() }
+    }
+
+    private fun ChatRoom.toSummary(partners: Map<Long, String>, unreadCounts: Map<Long, Int>): RoomSummaryResponse {
         val roomId = checkNotNull(id)
         val title = when (type) {
             RoomType.GROUP -> checkNotNull(name) { "그룹 방에 이름이 없습니다: roomId=$roomId" }
             RoomType.DIRECT -> checkNotNull(partners[roomId]) { "1:1 방에 상대의 참여 행이 없습니다: roomId=$roomId" }
         }
-        return RoomSummaryResponse(id = roomId, type = type, title = title)
+        return RoomSummaryResponse(id = roomId, type = type, title = title, unreadCount = unreadCounts[roomId] ?: 0)
     }
 
     private fun findUser(userId: Long) = userRepository.findByIdOrNull(userId)

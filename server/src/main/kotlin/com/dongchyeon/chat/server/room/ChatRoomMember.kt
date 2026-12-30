@@ -51,6 +51,13 @@ class ChatRoomMember(
     var visibleAfterMessageId: Long = room.lastMessageId ?: 0
         protected set
 
+    // ADR 0052: 이 id까지 읽었다. 참여할 때는 경계와 같은 값에서 시작한다 (ADR 0057).
+    // 참여 중에는 엔티티로 바꾸지 않고 ChatRoomMemberRepository.advanceLastRead로만 옮긴다 (ADR 0054)
+    @ColumnDefault("0")
+    @Column(nullable = false)
+    var lastReadMessageId: Long = visibleAfterMessageId
+        protected set
+
     fun leave() {
         leftAt = Instant.now()
     }
@@ -59,5 +66,6 @@ class ChatRoomMember(
     fun rejoin() {
         leftAt = null
         visibleAfterMessageId = room.lastMessageId ?: 0
+        lastReadMessageId = visibleAfterMessageId // ADR 0057
     }
 }
