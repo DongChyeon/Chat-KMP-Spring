@@ -18,10 +18,15 @@ class ReadPositionBuffer {
     }
 
     // 모인 것을 꺼내고 비운다
-    // TODO(learn): 꺼내는 사이에 들어온 record가 사라지지 않게 하기 — 힌트: 복사와 삭제 사이의 틈, 방 하나씩 원자적으로 꺼내기
+    // remove는 꺼내기와 지우기가 한 동작이라, 꺼낸 뒤에 들어온 record는 맵에 남아 다음 번에 나온다
     fun drain(): Map<Long, Map<Long, Long>> {
-        val drained = positions.toMap()
-        positions.clear()
+        val drained = mutableMapOf<Long, Map<Long, Long>>()
+
+        for (key in positions.keys) {
+            val value = positions.remove(key) ?: continue
+            drained[key] = value
+        }
+
         return drained
     }
 }
