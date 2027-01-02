@@ -82,7 +82,7 @@ class RoomListTest(
         val roomId = Json.decodeFromString<RoomResponse>(api.createDirect(me, partner.id).body()).id
 
         val before = page(api.myRooms(me)).items.single()
-        assertEquals(RoomSummaryResponse(roomId, RoomType.DIRECT, "상대"), before)
+        assertEquals(RoomSummaryResponse(roomId, RoomType.DIRECT, "상대", unreadCount = 0), before)
 
         api.leave(partner, roomId)
         assertEquals("상대", page(api.myRooms(me)).items.single().title)

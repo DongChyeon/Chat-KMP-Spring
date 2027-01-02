@@ -4,6 +4,7 @@ import com.dongchyeon.chat.shared.ApiPaths
 import com.dongchyeon.chat.shared.CursorPage
 import com.dongchyeon.chat.shared.room.CreateDirectRoomRequest
 import com.dongchyeon.chat.shared.room.CreateGroupRoomRequest
+import com.dongchyeon.chat.shared.room.ReadPositionResponse
 import com.dongchyeon.chat.shared.room.RoomMemberResponse
 import com.dongchyeon.chat.shared.room.RoomResponse
 import com.dongchyeon.chat.shared.room.RoomRules
@@ -22,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController
 @RestController
 class ChatRoomController(
     private val chatRoomService: ChatRoomService,
+    private val readService: ReadService,
 ) {
 
     // 새로 만들면 201, 기존 방이면 200 (ADR 0022 추가 결정)
@@ -62,6 +64,13 @@ class ChatRoomController(
         @AuthenticationPrincipal userId: Long,
         @PathVariable roomId: Long,
     ) = chatRoomService.leave(userId, roomId)
+
+    // 방에 들어갈 때와 재연결할 때 부른다 (ADR 0059)
+    @GetMapping(ApiPaths.ROOM_READ_POSITIONS)
+    fun readPositions(
+        @AuthenticationPrincipal userId: Long,
+        @PathVariable roomId: Long,
+    ): List<ReadPositionResponse> = readService.positions(userId, roomId)
 
     // ADR 0028: 참여자는 ChatRoom.members(나간 사람 포함)가 아니라 참여 중인 사람만 조회해서 담는다
     private fun ChatRoom.withActiveMembers(): RoomResponse =

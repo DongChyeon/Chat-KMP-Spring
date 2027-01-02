@@ -86,6 +86,14 @@ class RoomTestClient(private val port: Int) {
         return client.send(request, HttpResponse.BodyHandlers.ofString())
     }
 
+    fun readPositions(user: TestUser, roomId: Long): HttpResponse<String> {
+        val request = HttpRequest.newBuilder(URI.create("http://localhost:$port${ApiPaths.roomReadPositions(roomId)}"))
+            .header("Authorization", "Bearer ${user.accessToken}")
+            .GET()
+            .build()
+        return client.send(request, HttpResponse.BodyHandlers.ofString())
+    }
+
     fun assertError(response: HttpResponse<String>, status: Int, code: ErrorCode) {
         assertEquals(status, response.statusCode(), response.body())
         assertEquals(code, Json.decodeFromString<ErrorResponse>(response.body()).code)

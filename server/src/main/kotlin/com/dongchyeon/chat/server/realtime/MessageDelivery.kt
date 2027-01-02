@@ -15,8 +15,11 @@ class MessageDelivery(
 
     // except: SEND_ACK로 같은 메시지를 이미 받은 보낸 연결
     fun deliver(sent: SentMessage, except: WebSocketSession? = null) {
-        val frame = ServerFrame.Message(sent.message)
-        for (userId in sent.recipientUserIds) {
+        deliver(ServerFrame.Message(sent.message), sent.recipientUserIds, except)
+    }
+
+    fun deliver(frame: ServerFrame, recipientUserIds: Collection<Long>, except: WebSocketSession? = null) {
+        for (userId in recipientUserIds) {
             for (session in sessionRegistry.sessionsOf(userId)) {
                 if (session === except) continue
                 // 한 연결의 실패가 나머지 전달과 보낸 사람의 연결을 끊지 않게 연결마다 잡는다 (ADR 0036).
@@ -24,9 +27,12 @@ class MessageDelivery(
                 try {
                     session.sendFrame(frame)
                 } catch (e: Exception) {
-                    log.warn("ws deliver failed: session={}, userId={}, messageId={}", session.id, userId, sent.message.id, e)
+                    log.warn("ws deliver failed: session={}, userId={}, frame={}", session.id, userId, frame.describe(), e)
                 }
             }
         }
     }
+
+    // 메시지 본문을 로그에 남기지 않는다
+    private fun ServerFrame.describe() = if (this is ServerFrame.Message) "MESSAGE(${message.id})" else javaClass.simpleName
 }

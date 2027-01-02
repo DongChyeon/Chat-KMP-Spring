@@ -25,7 +25,7 @@ class RoomListQueryCountTest(
     private val statistics = entityManagerFactory.unwrap(SessionFactory::class.java).statistics
 
     @Test
-    fun `1대1 방 3개와 그룹 방 2개가 있어도 목록 요청의 SQL은 2번`() {
+    fun `1대1 방 3개와 그룹 방 2개가 있어도 목록 요청의 SQL은 3번`() {
         val me = api.newUser()
         repeat(3) { api.createDirect(me, api.newUser().id) }
         repeat(2) { api.createGroup(me, "그룹 $it") }
@@ -36,6 +36,6 @@ class RoomListQueryCountTest(
         println("===== 목록 요청 끝 =====")
 
         assertEquals(200, response.statusCode(), response.body())
-        assertEquals(2, statistics.prepareStatementCount)
+        assertEquals(3, statistics.prepareStatementCount) // 목록 + 상대 닉네임 + 안 읽은 수(ADR 0053)
     }
 }

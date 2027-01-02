@@ -37,6 +37,7 @@ class MessageSchemaTest(@Autowired private val jdbc: JdbcTemplate) {
         )
         assertEquals("YES", nullability("chat_rooms")["last_message_id"])
         assertEquals("NO", nullability("chat_room_members")["visible_after_message_id"]) // ADR 0051
+        assertEquals("NO", nullability("chat_room_members")["last_read_message_id"]) // ADR 0052
     }
 
     private fun nullability(table: String): Map<String, String> =

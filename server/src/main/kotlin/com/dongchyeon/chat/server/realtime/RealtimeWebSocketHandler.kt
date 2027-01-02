@@ -4,6 +4,7 @@ import com.dongchyeon.chat.server.auth.AccessTokenVerifier
 import com.dongchyeon.chat.server.auth.JwtAuthenticationException
 import com.dongchyeon.chat.server.common.ApiException
 import com.dongchyeon.chat.server.message.MessageService
+import com.dongchyeon.chat.server.room.ReadService
 import com.dongchyeon.chat.shared.error.ErrorCode
 import com.dongchyeon.chat.shared.realtime.ClientFrame
 import com.dongchyeon.chat.shared.realtime.RealtimeCloseCode
@@ -29,6 +30,8 @@ class RealtimeWebSocketHandler(
     private val sessionRegistry: RealtimeSessionRegistry,
     private val messageService: MessageService,
     private val messageDelivery: MessageDelivery,
+    private val readService: ReadService,
+    private val readPositionBuffer: ReadPositionBuffer,
     @Qualifier(RealtimeSchedulerConfig.REALTIME_SCHEDULER) private val scheduler: TaskScheduler,
 ) : TextWebSocketHandler() {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -70,6 +73,7 @@ class RealtimeWebSocketHandler(
         when (frame) {
             is ClientFrame.Auth -> send(session, ServerFrame.Error(ErrorCode.INVALID_REQUEST)) // 이미 인증된 연결
             is ClientFrame.Send -> handleSend(session, principal, frame)
+            is ClientFrame.Read -> handleRead(session, principal, frame)
         }
     }
 
@@ -132,6 +136,23 @@ class RealtimeWebSocketHandler(
 
         send(session, ServerFrame.SendAck(frame.requestId, sent.message))
         messageDelivery.deliver(sent, except = session)
+    }
+
+    // ADR 0055, 0056: 커밋된 뒤에, 위치가 실제로 앞으로 움직였을 때만 알림 버퍼에 넣는다
+    private fun handleRead(session: WebSocketSession, principal: RealtimePrincipal, frame: ClientFrame.Read) {
+        val advanced = try {
+            readService.markRead(principal.userId, frame.roomId, frame.messageId)
+        } catch (e: ApiException) {
+            send(session, ServerFrame.Error(e.code, frame.requestId))
+            return
+        } catch (e: Exception) {
+            log.error("ws read failed: session={}, userId={}, roomId={}", session.id, principal.userId, frame.roomId, e)
+            send(session, ServerFrame.Error(ErrorCode.INTERNAL_ERROR, frame.requestId))
+            return
+        }
+
+        if (advanced) readPositionBuffer.record(frame.roomId, principal.userId, frame.messageId)
+        send(session, ServerFrame.ReadAck(frame.requestId))
     }
 
     // 인증 전 실패는 원인을 ERROR 프레임으로 알린 뒤 닫는다. close code만으로는 만료와 위조를 구분할 수 없다

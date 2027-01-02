@@ -4,6 +4,7 @@ import com.dongchyeon.chat.server.auth.AccessTokenVerifier
 import com.dongchyeon.chat.server.auth.JwtProperties
 import com.dongchyeon.chat.server.auth.JwtProvider
 import com.dongchyeon.chat.server.message.MessageService
+import com.dongchyeon.chat.server.room.ReadService
 import com.dongchyeon.chat.shared.realtime.ClientFrame
 import com.dongchyeon.chat.shared.realtime.RealtimeCloseCode
 import kotlinx.serialization.json.Json
@@ -28,7 +29,7 @@ class AuthTimeoutRaceTest {
     private val scheduler = mock(TaskScheduler::class.java).also {
         `when`(it.schedule(any(Runnable::class.java), any(Instant::class.java))).thenAnswer { mock(ScheduledFuture::class.java) }
     }
-    private val handler = RealtimeWebSocketHandler(AccessTokenVerifier(jwtProvider), RealtimeProperties(Duration.ofSeconds(5)), RealtimeSessionRegistry(), mock(MessageService::class.java), mock(MessageDelivery::class.java), scheduler)
+    private val handler = RealtimeWebSocketHandler(AccessTokenVerifier(jwtProvider), RealtimeProperties(Duration.ofSeconds(5)), RealtimeSessionRegistry(), mock(MessageService::class.java), mock(MessageDelivery::class.java), mock(ReadService::class.java), ReadPositionBuffer(), scheduler)
 
     // 서버가 close를 불러도 mock 세션은 열린 채로 남는다. "close를 정했지만 아직 닫히기 전"에 AUTH가 도착한 상태다
     private fun openSession(): WebSocketSession = mock(WebSocketSession::class.java).also {

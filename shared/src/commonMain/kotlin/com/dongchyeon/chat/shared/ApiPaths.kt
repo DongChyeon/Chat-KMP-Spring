@@ -17,9 +17,12 @@ object ApiPaths {
     // GET ?cursor=&size= 최신순 이전 페이지, ?after=&size= 재연결 이어받기 오름차순 (ADR 0039)
     const val ROOM_MESSAGES = "/api/rooms/{roomId}/messages"
 
+    const val ROOM_READ_POSITIONS = "/api/rooms/{roomId}/read-positions" // GET 참여자별 읽음 위치 (ADR 0059)
+
     const val REALTIME = "/ws" // WebSocket 엔드포인트 (ADR 0030)
 
     fun roomJoin(roomId: Long) = ROOM_JOIN.replace("{roomId}", roomId.toString())
     fun roomLeave(roomId: Long) = ROOM_LEAVE.replace("{roomId}", roomId.toString())
+    fun roomReadPositions(roomId: Long) = ROOM_READ_POSITIONS.replace("{roomId}", roomId.toString())
     fun roomMessages(roomId: Long) = ROOM_MESSAGES.replace("{roomId}", roomId.toString())
 }
